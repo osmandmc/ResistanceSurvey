@@ -233,6 +233,7 @@ function open(item: CaseListItem) {
               <th>Nitelik</th>
               <th>İller</th>
               <th class="num">Eylem</th>
+              <th>İlk eylem</th>
               <th>Son eylem</th>
               <th class="num">Haber</th>
             </tr>
@@ -264,12 +265,13 @@ function open(item: CaseListItem) {
               <td>{{ item.categoryName || '—' }}</td>
               <td>{{ item.cities.join(', ') || '—' }}</td>
               <td class="num">{{ item.protestCount }}</td>
+              <td class="nowrap">{{ formatDate(item.firstProtestDate) }}</td>
               <td class="nowrap">{{ formatDate(item.lastProtestDate) }}</td>
               <td class="num">{{ item.articleCount }}</td>
             </tr>
             <tr v-if="expanded.has(item.id)" class="lines-row">
               <td></td>
-              <td colspan="7">
+              <td colspan="8">
                 <span v-if="protestLines.get(item.id) === 'loading'" class="sub"><n-spin size="small" /></span>
                 <span v-else-if="protestLines.get(item.id) === 'failed'" class="sub">Eylemler yüklenemedi.</span>
                 <span v-else-if="linesOf(item.id).length === 0" class="sub">Bu vakanın eylemi yok.</span>

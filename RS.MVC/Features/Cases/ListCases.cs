@@ -14,7 +14,8 @@ namespace RS.MVC.Features.Cases
     /// Target: the company, or the institution for cases against one. WorkplaceName: the case's place (R37).
     /// MainCompanyLabel: what the organization above the employer is, by the employer's role (Asıl işveren for a
     /// Taşeron, “Ana şirket” for a role not set). Ongoing: the latest protest has no end date
-    /// (same rule as the review screen's case search).
+    /// (same rule as the review screen's case search). FirstProtestDate and LastProtestDate: the start of the earliest and
+    /// the latest protest.
     /// </summary>
     public record CaseListItem(
         int Id,
@@ -25,6 +26,7 @@ namespace RS.MVC.Features.Cases
         string MainCompanyLabel,
         string CategoryName,
         int ProtestCount,
+        DateTime? FirstProtestDate,
         DateTime? LastProtestDate,
         bool Ongoing,
         IReadOnlyList<string> Cities,
@@ -48,7 +50,7 @@ namespace RS.MVC.Features.Cases
             var items = rows.Select(r => new CaseListItem(
                 r.Id, r.Name, r.Target ?? (r.EmployerUnknown ? "İşveren bilinmiyor" : null)
                     ?? (r.Organizers is { Count: > 0 } o ? string.Join(", ", o.Take(3)) + (o.Count > 3 ? " …" : "") : null),
-                r.WorkplaceName, r.MainCompanyName, r.MainCompanyName == null ? null : EmployerRoles.AboveLabel(r.EmployerRole) ?? "Ana şirket", r.CategoryName, r.ProtestCount, r.LastProtestDate, r.Ongoing, r.Cities, r.ArticleCount)).ToList();
+                r.WorkplaceName, r.MainCompanyName, r.MainCompanyName == null ? null : EmployerRoles.AboveLabel(r.EmployerRole) ?? "Ana şirket", r.CategoryName, r.ProtestCount, r.FirstProtestDate, r.LastProtestDate, r.Ongoing, r.Cities, r.ArticleCount)).ToList();
             return new CaseListPage(items, total, page, pageSize);
         }
 
@@ -67,6 +69,7 @@ namespace RS.MVC.Features.Cases
                     MainCompanyName = r.MainCompany != null ? r.MainCompany.Name : null,
                     CategoryName = r.Category != null ? r.Category.Name : null,
                     ProtestCount = r.Protestos.Count(p => !p.Deleted),
+                    FirstProtestDate = r.Protestos.Where(p => !p.Deleted).Min(p => (DateTime?)p.StartDate),
                     LastProtestDate = r.Protestos.Where(p => !p.Deleted).Max(p => (DateTime?)p.StartDate),
                     Ongoing = r.Protestos.Where(p => !p.Deleted).OrderByDescending(p => p.StartDate).Select(p => p.EndDate == null).FirstOrDefault(),
                     Cities = r.Protestos.Where(p => !p.Deleted).SelectMany(p => p.Locations).Select(l => l.City.Name).Distinct().ToList(),
@@ -89,6 +92,7 @@ namespace RS.MVC.Features.Cases
             public string MainCompanyName { get; set; }
             public string CategoryName { get; set; }
             public int ProtestCount { get; set; }
+            public DateTime? FirstProtestDate { get; set; }
             public DateTime? LastProtestDate { get; set; }
             public bool Ongoing { get; set; }
             public List<string> Cities { get; set; }
