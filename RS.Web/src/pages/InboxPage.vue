@@ -6,20 +6,22 @@ import { errorMessage } from '@/api'
 import DismissDialog from '@/components/DismissDialog.vue'
 import InboxTable from '@/components/InboxTable.vue'
 import { getInbox, type InboxItem, type InboxPart } from '@/inboxApi'
+import { monthOf, periodOf, rangeFromQuery, type DayRange } from '@/inboxPeriod'
 
 const route = useRoute()
 const router = useRouter()
 
-// Filters, kept in the address (?month=2026-10&source=evrensel) so the review screen can come back to them.
-// The month picker works with a timestamp; the API takes "yyyy-MM".
-function initialMonth() {
-  const fromQuery = typeof route.query.month === 'string' ? /^(\d{4})-(\d{2})$/.exec(route.query.month) : null
-  const now = new Date()
-  return fromQuery
-    ? new Date(Number(fromQuery[1]), Number(fromQuery[2]) - 1, 1).getTime()
-    : new Date(now.getFullYear(), now.getMonth(), 1).getTime()
-}
-const month = ref<number>(initialMonth())
+// Filters, kept in the address (?month=2026-10&source=evrensel, or ?from=2026-11-01&to=2026-11-10 for some days, #38)
+// so the review screen can come back to them. Both pickers work on one range: picking a month selects all its days.
+const range = ref<DayRange>(rangeFromQuery(route.query))
+const month = computed({
+  get: () => range.value[0],
+  set: (t: number) => {
+    range.value = monthOf(t)
+  },
+})
+const period = computed(() => periodOf(range.value))
+const periodKey = computed(() => JSON.stringify(period.value))
 const source = ref<string>(typeof route.query.source === 'string' ? route.query.source : '')
 const sourceOptions = [
   { label: 'Tümü', value: '' },
@@ -27,10 +29,6 @@ const sourceOptions = [
   { label: 'Kızılbayrak', value: 'kizilbayrak' },
   { label: 'Sendika.org', value: 'sendika' },
 ]
-const monthParam = computed(() => {
-  const date = new Date(month.value)
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
-})
 
 // Three parts, by what the pipeline's AI did: articles with a draft to check (R11), the rest to review, and what it
 // judged not relevant, in its own tab and never hidden (R21).
@@ -55,7 +53,7 @@ function inboxPart(part: InboxPart) {
     }
     loadError.value = ''
     try {
-      const page = await getInbox(monthParam.value, source.value || null, more ? next.value : null, part)
+      const page = await getInbox(period.value, source.value || null, more ? next.value : null, part)
       items.value = more ? [...items.value, ...page.items] : page.items
       next.value = page.next
     } catch (error) {
@@ -74,10 +72,10 @@ const drafts = inboxPart('draft')
 const toReview = inboxPart('other')
 const notRelevant = inboxPart('notRelevant')
 
-const filterQuery = computed(() => ({ month: monthParam.value, ...(source.value ? { source: source.value } : {}) }))
+const filterQuery = computed<Record<string, string>>(() => ({ ...period.value, ...(source.value ? { source: source.value } : {}) }))
 
 watch(
-  [monthParam, source],
+  [periodKey, source],
   () => {
     void router.replace({ query: filterQuery.value })
     void drafts.load()
@@ -119,6 +117,9 @@ function errorText(error: unknown, fallback: string) {
       <n-form-item label="Ay" label-placement="top" :show-feedback="false">
         <n-date-picker v-model:value="month" type="month" :clearable="false" format="MMMM yyyy" />
       </n-form-item>
+      <n-form-item label="Gün aralığı" label-placement="top" :show-feedback="false">
+        <n-date-picker v-model:value="range" type="daterange" :clearable="false" format="d MMM yyyy" class="range-picker" />
+      </n-form-item>
       <n-form-item label="Kaynak" label-placement="top" :show-feedback="false">
         <n-select v-model:value="source" :options="sourceOptions" class="source-select" />
       </n-form-item>
@@ -131,7 +132,7 @@ function errorText(error: unknown, fallback: string) {
       <n-tab-pane
         v-for="pane in [
           { name: 'draft', part: drafts, label: 'Taslak hazır', empty: 'AI taslağı hazır, karar bekleyen haber yok.' },
-          { name: 'other', part: toReview, label: 'İncelenecek', empty: 'Bu ay için karar bekleyen haber yok.' },
+          { name: 'other', part: toReview, label: 'İncelenecek', empty: 'Bu tarihlerde karar bekleyen haber yok.' },
           { name: 'notRelevant', part: notRelevant, label: 'AI: ilgisiz görünüyor', empty: 'AI’ın ilgisiz bulduğu, karar bekleyen haber yok.' },
         ]"
         :key="pane.name"
@@ -203,6 +204,9 @@ function errorText(error: unknown, fallback: string) {
 }
 .source-select {
   min-width: 160px;
+}
+.range-picker {
+  width: 260px;
 }
 .panel {
   background: var(--rs-surface);

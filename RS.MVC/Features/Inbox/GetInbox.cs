@@ -13,11 +13,12 @@ using static RS.COMMON.Constants.Enums;
 namespace RS.MVC.Features.Inbox
 {
     /// <summary>
-    /// Open, parsed articles for a month ("yyyy-MM"; empty = this month) and optionally one source. Part: "draft" = with
+    /// Open, parsed articles for a month ("yyyy-MM"; empty = this month), or for the days From–To ("yyyy-MM-dd", both
+    /// given; they win over the month), and optionally one source. Part: "draft" = with
     /// an AI draft (R11); "other" = the rest to review (no draft, not rejected by the AI); "notRelevant" = what the AI
     /// judged not relevant (R21); null = all.
     /// </summary>
-    public record GetInboxQuery(string Month, string SourceId, string Next, string Part = null);
+    public record GetInboxQuery(string Month, string SourceId, string Next, string Part = null, string From = null, string To = null);
 
     /// <param name="Ai">The AI's verdict and reason; null when not assessed.</param>
     /// <param name="Draft">The AI draft's one-line summary ("company · protest type · city · date"); null without a draft.</param>
@@ -37,10 +38,13 @@ namespace RS.MVC.Features.Inbox
 
         private static readonly TimeSpan TurkeyOffset = TimeSpan.FromHours(3);
 
-        /// <exception cref="FormatException">Month is not "yyyy-MM".</exception>
+        /// <exception cref="FormatException">Month is not "yyyy-MM", or From/To not "yyyy-MM-dd", or only one of them is given.</exception>
+        /// <exception cref="ArgumentException">From is after To.</exception>
         public async Task<InboxPage> Handle(GetInboxQuery query)
         {
-            var (from, to) = MonthRange(query.Month);
+            var (from, to) = string.IsNullOrWhiteSpace(query.From) && string.IsNullOrWhiteSpace(query.To)
+                ? MonthRange(query.Month)
+                : DayRange(query.From, query.To);
             var (relevance, draft) = query.Part switch
             {
                 // Not "notRelevant": a newer prompt may have rejected an article whose earlier draft is still stored.
@@ -85,6 +89,17 @@ namespace RS.MVC.Features.Inbox
                 var resistanceId = await db.ResistanceNews.Where(rn => rn.NewsId == newsId).Select(rn => (int?)rn.ResistanceId).FirstOrDefaultAsync();
                 await outcomes.TrySendAsync(articleId, new PipelineOutcomeRequest(PipelineOutcomeKind.Digested, resistanceId));
             }
+        }
+
+        /// <summary>"yyyy-MM-dd" twice → the days from the first to the second, both included (#38).</summary>
+        /// <exception cref="FormatException">Either is missing or not "yyyy-MM-dd".</exception>
+        /// <exception cref="ArgumentException">From is after To.</exception>
+        public static (DateOnly From, DateOnly To) DayRange(string from, string to)
+        {
+            var first = DateOnly.ParseExact(from ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var last = DateOnly.ParseExact(to ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (first > last) throw new ArgumentException("'from' is after 'to'.");
+            return (first, last);
         }
 
         /// <summary>"yyyy-MM" → first and last day; empty = the current month in Turkey.</summary>

@@ -196,6 +196,25 @@ public class InboxTests
         Assert.Equal((DateOnly.Parse(from), DateOnly.Parse(to)), GetInboxHandler.MonthRange(month));
 
     [Fact]
+    public async Task ARangeOfDaysWinsOverTheMonth()
+    {
+        await _getInbox.Handle(new GetInboxQuery("2026-10", null, null, From: "2026-11-01", To: "2026-11-10"));
+
+        var query = Assert.Single(_pipeline.Queries);
+        Assert.Equal((new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 10)), (query.From, query.To));
+    }
+
+    [Theory]
+    [InlineData("2026-11-01", null)]
+    [InlineData("1.11.2026", "2026-11-10")]
+    public void AnIncompleteOrMalformedRangeIsRejected(string? from, string? to) =>
+        Assert.Throws<FormatException>(() => GetInboxHandler.DayRange(from!, to!));
+
+    [Fact]
+    public void ARangeEndingBeforeItStartsIsRejected() =>
+        Assert.Throws<ArgumentException>(() => GetInboxHandler.DayRange("2026-11-10", "2026-11-01"));
+
+    [Fact]
     public void AMalformedMonthIsRejected() =>
         Assert.Throws<FormatException>(() => GetInboxHandler.MonthRange("11/2026"));
 

@@ -20,21 +20,26 @@ namespace RS.MVC.Controllers
 
         /// <summary>
         /// GET /api/inbox?month=2026-11&amp;source=evrensel&amp;relevance=other&amp;next=… (month defaults to the current one;
+        /// from=2026-11-01&amp;to=2026-11-10 asks for those days instead;
         /// relevance: "draft" (with an AI draft), "other" (the rest to review) or "notRelevant" (the AI's rejections);
         /// leave out for all).
         /// </summary>
         [HttpGet]
-        public async Task<ActionResult<InboxPage>> Get(string month, string source, string next, string relevance)
+        public async Task<ActionResult<InboxPage>> Get(string month, string source, string next, string relevance, string from, string to)
         {
             if (relevance is not (null or "" or "draft" or "other" or "notRelevant"))
                 return BadRequest(new { error = "'relevance' is 'draft', 'other' or 'notRelevant'" });
             try
             {
-                return await getInbox.Handle(new GetInboxQuery(month, source, next, string.IsNullOrEmpty(relevance) ? null : relevance));
+                return await getInbox.Handle(new GetInboxQuery(month, source, next, string.IsNullOrEmpty(relevance) ? null : relevance, from, to));
             }
             catch (FormatException)
             {
-                return BadRequest(new { error = "'month' is like 2026-11" });
+                return BadRequest(new { error = "'month' is like 2026-11; 'from' and 'to' come together, like 2026-11-01" });
+            }
+            catch (ArgumentException)
+            {
+                return BadRequest(new { error = "'from' is after 'to'" });
             }
         }
 
