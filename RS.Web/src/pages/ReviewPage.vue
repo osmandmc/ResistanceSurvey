@@ -16,6 +16,7 @@ import { formatDate } from '@/format'
 import { verdictText } from '@/relevance'
 import { evidenceFormField, findQuote, highlight, type AiEvidence } from '@/evidence'
 import { getInbox } from '@/inboxApi'
+import { articlesAfter, forgetArticle } from '@/inboxTrail'
 import {
   getFormOptions,
   getReviewArticle,
@@ -300,23 +301,37 @@ function currentMonth() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-/** The next open article in the inbox (after this one when it is still open), or back to the inbox. */
-async function goNext() {
+/**
+ * The next article: the one below this in the inbox list the researcher opened it from (#36), or back to that list.
+ * handled: this article has just been saved or dismissed, so it is taken out of the remembered list.
+ */
+async function goNext(handled = false) {
+  const after = articlesAfter(inboxQuery.value, articleId.value)
+  if (handled) forgetArticle(inboxQuery.value, articleId.value)
+  const next = after ? after[0] : await nextFromInbox()
+  if (next) {
+    await router.push({ path: `/review/${encodeURIComponent(next)}`, query: inboxQuery.value })
+    return
+  }
+  if (after) message.info('Listede karar bekleyen başka haber yok.')
+  await router.push({ path: '/inbox', query: inboxQuery.value })
+}
+
+/**
+ * Without a remembered list (the review was opened from a link): the article after this one in the first page of the
+ * inbox, when this one is in it. Never the top of the month: a saved article has left the inbox, and jumping to the
+ * first article lost the researcher's place.
+ */
+async function nextFromInbox(): Promise<string | null> {
   try {
-    // The next article of the tab the researcher came from (drafts, or the rest to review); never the AI's rejections.
+    // The tab the researcher came from (drafts, or the rest to review); never the AI's rejections.
     const part = inboxQuery.value.part === 'draft' ? 'draft' : 'other'
     const page = await getInbox(inboxQuery.value.month ?? currentMonth(), inboxQuery.value.source ?? null, null, part)
     const index = page.items.findIndex((i) => i.articleId === articleId.value)
-    const next = index >= 0 ? page.items[index + 1] : page.items[0]
-    if (next) {
-      await router.push({ path: `/review/${encodeURIComponent(next.articleId)}`, query: inboxQuery.value })
-      return
-    }
-    message.info('Bu ayda karar bekleyen başka haber yok.')
+    return index >= 0 ? (page.items[index + 1]?.articleId ?? null) : null
   } catch {
-    // fall back to the inbox
+    return null
   }
-  await router.push({ path: '/inbox', query: inboxQuery.value })
 }
 
 // Saving: the server checks the required fields and answers with a message per field.
@@ -354,7 +369,7 @@ async function save() {
     const result = await saveReview(articleId.value, request())
     if (result.outcomeSent) message.success(successText[action.value])
     else message.warning(`${successText[action.value]} İşleme hattına daha sonra bildirilecek.`)
-    await goNext()
+    await goNext(true)
   } catch (error) {
     if (error instanceof ApiError && error.status === 400) {
       fieldErrors.value = error.fields
@@ -362,7 +377,7 @@ async function save() {
       await showFirstError()
     } else if (error instanceof ApiError && error.status === 409) {
       message.warning(error.message)
-      await goNext()
+      await goNext(true)
     } else {
       message.error(errorMessage(error, 'Kaydedilemedi.'))
     }
@@ -375,7 +390,7 @@ const dismissTarget = ref<ReviewArticle | null>(null)
 
 async function onDismissed() {
   dismissTarget.value = null
-  await goNext()
+  await goNext(true)
 }
 </script>
 
@@ -385,11 +400,14 @@ async function onDismissed() {
   <div v-if="loading" class="state"><n-spin /></div>
 
   <n-result v-else-if="loadError === 'handled'" status="info" title="Bu haber zaten işlendi" description="Bir başkası bu haberi bir vakaya bağladı ya da ilgisiz olarak işaretledi.">
-    <template #footer><router-link to="/inbox">Gelen Kutusu’na dön</router-link></template>
+    <template #footer>
+      <n-button type="primary" @click="goNext(true)">Sonraki haber →</n-button>
+      <router-link :to="{ path: '/inbox', query: inboxQuery }" class="result-back">Gelen Kutusu’na dön</router-link>
+    </template>
   </n-result>
 
   <n-result v-else-if="loadError === 'notFound'" status="404" title="Haber bulunamadı">
-    <template #footer><router-link to="/inbox">Gelen Kutusu’na dön</router-link></template>
+    <template #footer><router-link :to="{ path: '/inbox', query: inboxQuery }">Gelen Kutusu’na dön</router-link></template>
   </n-result>
 
   <n-alert v-else-if="loadError === 'unavailable'" type="error" :show-icon="false">
@@ -570,7 +588,7 @@ async function onDismissed() {
         <n-button type="primary" :disabled="!canSave" :loading="saving" @click="save">Kaydet</n-button>
         <n-button @click="dismissTarget = article">İlgisiz olarak işaretle</n-button>
         <n-button quaternary @click="router.push({ path: '/inbox', query: inboxQuery })">Vazgeç</n-button>
-        <n-button quaternary class="next" @click="goNext">Sonraki haber →</n-button>
+        <n-button quaternary class="next" @click="goNext()">Sonraki haber →</n-button>
       </div>
       <p class="hint">Hiçbir şey sizin onayınız olmadan kaydedilmez. Kaydedince haber Gelen Kutusu’ndan kalkar.</p>
     </section>
@@ -581,6 +599,9 @@ async function onDismissed() {
 </template>
 
 <style scoped>
+.result-back {
+  margin-left: 16px;
+}
 .back {
   display: inline-block;
   margin-bottom: 16px;
