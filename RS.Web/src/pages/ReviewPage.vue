@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NRadio, NRadioGroup, NResult, NSpin, NTag, useMessage } from 'naive-ui'
 import { ApiError, errorMessage } from '@/api'
 import { aiCaseValues, aiProtestValues, getAiDraft, matchAiCases, unchangedFields, type AiCaseMatch, type AiCaseMatches, type AiCheckResult, type AiDraft, type AiFlag, type AiUse } from '@/aiFillApi'
-import { emptyCase, toCaseInput, type CaseFormValue } from '@/caseForm'
+import { emptyCase, fromCaseInput, toCaseInput, type CaseFormValue } from '@/caseForm'
+import { getCase, updateCase, type CaseDetail } from '@/casesApi'
 import AiFillDialog from '@/components/AiFillDialog.vue'
 import ArticleView from '@/components/ArticleView.vue'
 import CaseFinder from '@/components/CaseFinder.vue'
@@ -103,6 +104,79 @@ function onUseExisting(existing: CaseOption) {
   finderCompanyName.value = existing.companyName
   resistanceId.value = existing.id
   void nextTick(() => document.getElementById('decision-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
+
+// #40: with "Eylem ekle" and "Sadece bağla" the chosen case can be edited too (Vaka Nedeni, notes …). Its form opens on
+// request; when it was changed, "Kaydet" first saves the case (with its version, so a colleague's save in the meantime
+// is not overwritten), then the article. If the case cannot be saved, nothing is.
+const editingCase = ref(false)
+const existingCase = ref<CaseDetail | null>(null)
+const existingCaseValue = ref<CaseFormValue | null>(null)
+const existingCaseSnapshot = ref('')
+const existingCaseLoading = ref(false)
+const existingCaseError = ref('')
+
+const caseInputText = (value: CaseFormValue) => JSON.stringify(toCaseInput(value))
+const existingCaseChanged = computed(() => existingCaseValue.value !== null && caseInputText(existingCaseValue.value) !== existingCaseSnapshot.value)
+
+async function loadExistingCase() {
+  const id = resistanceId.value
+  existingCase.value = null
+  existingCaseValue.value = null
+  existingCaseError.value = ''
+  if (!id) return
+  existingCaseLoading.value = true
+  try {
+    const detail = await getCase(id)
+    if (id !== resistanceId.value) return
+    existingCase.value = detail
+    existingCaseValue.value = fromCaseInput(detail.case)
+    // Compared after the form has shown it, so only the researcher's changes count.
+    await nextTick()
+    if (existingCaseValue.value) existingCaseSnapshot.value = caseInputText(existingCaseValue.value)
+  } catch (error) {
+    existingCaseError.value = errorMessage(error, 'Vaka yüklenemedi.')
+  } finally {
+    existingCaseLoading.value = false
+  }
+}
+
+function openCaseEditor() {
+  editingCase.value = true
+  void loadExistingCase()
+}
+
+/** Closing the form drops its unsaved changes. */
+function closeCaseEditor() {
+  editingCase.value = false
+  existingCase.value = null
+  existingCaseValue.value = null
+}
+
+watch(resistanceId, () => {
+  if (editingCase.value) void loadExistingCase()
+})
+
+/** Saves the edited case before the article; false when it could not be saved (the messages are shown). */
+async function saveExistingCase(): Promise<boolean> {
+  if (!needsCase.value || !resistanceId.value || !existingCaseValue.value || !existingCaseChanged.value) return true
+  try {
+    const saved = await updateCase(resistanceId.value, toCaseInput(existingCaseValue.value))
+    existingCaseValue.value.version = saved.version
+    existingCaseSnapshot.value = caseInputText(existingCaseValue.value)
+    return true
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 400) {
+      fieldErrors.value = error.fields
+      message.error(`Vaka kaydedilemedi: ${error.message}`)
+      await showFirstError()
+    } else {
+      // A 409 names the colleague who saved first; it stays until closed, since nothing was saved.
+      const conflict = error instanceof ApiError && error.status === 409
+      message.error(errorMessage(error, 'Vaka kaydedilemedi.'), conflict ? { duration: 0, closable: true } : undefined)
+    }
+    return false
+  }
 }
 
 // "Olası vakalar": cases of companies named in the article. Only a hint: failures show nothing.
@@ -282,6 +356,7 @@ watch(articleId, () => {
   caseValue.value = emptyCase()
   protestValue.value = emptyProtest()
   resistanceId.value = null
+  closeCaseEditor()
   finderCompanyId.value = null
   finderCompanyName.value = null
   fieldErrors.value = {}
@@ -362,9 +437,12 @@ async function save() {
   saving.value = true
   fieldErrors.value = {}
   try {
+    const caseChanged = needsCase.value && existingCaseChanged.value
+    if (!(await saveExistingCase())) return
     const result = await saveReview(articleId.value, request())
-    if (result.outcomeSent) message.success(successText[action.value])
-    else message.warning(`${successText[action.value]} İşleme hattına daha sonra bildirilecek.`)
+    const text = caseChanged ? `Vaka güncellendi. ${successText[action.value]}` : successText[action.value]
+    if (result.outcomeSent) message.success(text)
+    else message.warning(`${text} İşleme hattına daha sonra bildirilecek.`)
     await goNext(true)
   } catch (error) {
     if (error instanceof ApiError && error.status === 400) {
@@ -550,6 +628,34 @@ async function onDismissed() {
         />
       </div>
 
+      <div v-if="needsCase && resistanceId" class="field existing-case">
+        <n-button v-if="!editingCase" size="small" @click="openCaseEditor">Vakanın bilgilerini düzenle</n-button>
+        <template v-else>
+          <div class="existing-case-head">
+            <span class="field-label">Vakanın bilgileri</span>
+            <n-button text size="small" @click="closeCaseEditor">{{ existingCaseChanged ? 'Değişiklikleri bırak' : 'Kapat' }}</n-button>
+          </div>
+          <div v-if="existingCaseLoading || (!existingCaseError && !formOptions)" class="state"><n-spin /></div>
+          <n-alert v-else-if="existingCaseError" type="error" :show-icon="false">
+            {{ existingCaseError }}
+            <n-button size="small" class="retry" @click="loadExistingCase">Tekrar dene</n-button>
+          </n-alert>
+          <template v-else-if="existingCase && existingCaseValue && formOptions">
+            <case-form
+              v-model="existingCaseValue"
+              :options="formOptions"
+              :errors="fieldErrors"
+              :company-name="existingCase.companyName"
+              :main-company-name="existingCase.mainCompanyName"
+              :supported-case-name="existingCase.supportedCase?.name"
+              :workplace-name="existingCase.workplaceName"
+              :warn-about-existing-cases="false"
+            />
+            <p class="hint">Değişiklikler “Kaydet” ile, haberle birlikte kaydedilir.</p>
+          </template>
+        </template>
+      </div>
+
       <template v-if="action === 'newCase'">
         <n-alert v-if="formOptionsError" type="error" :show-icon="false">
           Form listeleri yüklenemedi.
@@ -595,6 +701,12 @@ async function onDismissed() {
 </template>
 
 <style scoped>
+.existing-case-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
 .result-back {
   margin-left: 16px;
 }
