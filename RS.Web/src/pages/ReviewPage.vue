@@ -17,6 +17,7 @@ import { verdictText } from '@/relevance'
 import { evidenceFormField, findQuote, highlight, type AiEvidence } from '@/evidence'
 import { getInbox } from '@/inboxApi'
 import { articlesAfter, forgetArticle } from '@/inboxTrail'
+import { periodFromQuery } from '@/inboxPeriod'
 import {
   getFormOptions,
   getReviewArticle,
@@ -289,17 +290,12 @@ watch(articleId, () => {
 // After the reset above, also for the first article opened.
 watch(articleId, () => void loadDraft(), { immediate: true })
 
-// The inbox's filters travel along, so "next" and "back" stay in the same month and source.
-const inboxQuery = computed(() => ({
-  ...(typeof route.query.month === 'string' ? { month: route.query.month } : {}),
+// The inbox's filters travel along, so "next" and "back" stay in the same dates and source.
+const inboxQuery = computed<Record<string, string>>(() => ({
+  ...periodFromQuery(route.query),
   ...(typeof route.query.source === 'string' ? { source: route.query.source } : {}),
   ...(typeof route.query.part === 'string' ? { part: route.query.part } : {}),
 }))
-
-function currentMonth() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
 
 /**
  * The next article: the one below this in the inbox list the researcher opened it from (#36), or back to that list.
@@ -326,7 +322,7 @@ async function nextFromInbox(): Promise<string | null> {
   try {
     // The tab the researcher came from (drafts, or the rest to review); never the AI's rejections.
     const part = inboxQuery.value.part === 'draft' ? 'draft' : 'other'
-    const page = await getInbox(inboxQuery.value.month ?? currentMonth(), inboxQuery.value.source ?? null, null, part)
+    const page = await getInbox(periodFromQuery(route.query), inboxQuery.value.source ?? null, null, part)
     const index = page.items.findIndex((i) => i.articleId === articleId.value)
     return index >= 0 ? (page.items[index + 1]?.articleId ?? null) : null
   } catch {

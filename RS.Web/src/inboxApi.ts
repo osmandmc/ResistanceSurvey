@@ -1,5 +1,6 @@
 import type { AiUse } from './aiFillApi'
 import { api } from './api'
+import type { InboxPeriod } from './inboxPeriod'
 import type { AiRelevance } from './relevance'
 
 export interface InboxItem {
@@ -41,9 +42,9 @@ export interface DismissResponse {
  */
 export type InboxPart = 'draft' | 'other' | 'notRelevant'
 
-/** month: "yyyy-MM"; source: pipeline source id, or null for all. */
-export function getInbox(month: string, source: string | null, next: string | null, part: InboxPart | null = null) {
-  const params = new URLSearchParams({ month })
+/** period: a month or a range of days (#38); source: pipeline source id, or null for all. */
+export function getInbox(period: InboxPeriod, source: string | null, next: string | null, part: InboxPart | null = null) {
+  const params = new URLSearchParams(period)
   if (source) params.set('source', source)
   if (part) params.set('relevance', part)
   if (next) params.set('next', next)
