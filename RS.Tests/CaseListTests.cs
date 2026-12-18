@@ -59,6 +59,19 @@ public class CaseListTests
     }
 
     [Fact]
+    public async Task TheListShowsTheFirstAndTheLastProtestsDate()
+    {
+        var r = Add("Uzun direniş", new DateTime(2026, 4, 20));
+        r.Protestos.Add(new Protesto { StartDate = new DateTime(2026, 3, 2) });
+        r.Protestos.Add(new Protesto { StartDate = new DateTime(2026, 1, 1), Deleted = true });
+        _db.SaveChanges();
+
+        var item = (await List(new CaseFilter())).Items.Single();
+
+        Assert.Equal((new DateTime(2026, 3, 2), new DateTime(2026, 4, 20)), (item.FirstProtestDate, item.LastProtestDate));
+    }
+
+    [Fact]
     public async Task TheCasesPlaceShowsUnderTheEmployer()
     {
         var r = Add("Metro", new DateTime(2026, 10, 1), company: new Company { Name = "Örnek Taşeron" });

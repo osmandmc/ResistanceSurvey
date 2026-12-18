@@ -26,6 +26,8 @@ export interface CaseListItem {
   mainCompanyLabel: string | null
   categoryName: string | null
   protestCount: number
+  /** The start of the earliest protest. */
+  firstProtestDate: string | null
   lastProtestDate: string | null
   ongoing: boolean
   cities: string[]
