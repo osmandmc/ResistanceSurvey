@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { watch } from 'vue'
 import { NButton, NTag } from 'naive-ui'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { formatDate } from '@/format'
 import type { InboxItem } from '@/inboxApi'
+import { rememberTrail } from '@/inboxTrail'
 import { verdictText, verdictType } from '@/relevance'
 
 /** One page of inbox articles with the AI's verdict under each title. */
@@ -17,6 +19,13 @@ const emit = defineEmits<{ dismiss: [item: InboxItem] }>()
 const router = useRouter()
 
 const review = (item: InboxItem): RouteLocationRaw => ({ path: `/review/${encodeURIComponent(item.articleId)}`, query: props.query })
+
+// The list's order, so that after saving the review screen opens the article below (#36).
+watch(
+  () => props.items.map((i) => i.articleId),
+  (ids) => rememberTrail(props.query, ids),
+  { immediate: true },
+)
 
 // A click anywhere on the row opens the review form, as on the Vakalar list. Links and buttons keep their own action.
 function open(item: InboxItem) {
@@ -54,8 +63,9 @@ function open(item: InboxItem) {
           <td>{{ item.sourceName }}</td>
           <td class="nowrap">{{ formatDate(item.publishedAt) }}</td>
           <td class="actions" @click.stop>
-            <router-link :to="review(item)" custom v-slot="{ navigate }">
-              <n-button type="primary" size="small" @click="navigate">Aç</n-button>
+            <!-- A real link, so right click / Ctrl-click can open the review in a new tab. -->
+            <router-link :to="review(item)" custom v-slot="{ href, navigate }">
+              <n-button tag="a" :href="href" type="primary" size="small" @click="navigate">Aç</n-button>
             </router-link>
             <n-button size="small" @click="emit('dismiss', item)">İlgisiz</n-button>
           </td>
