@@ -331,7 +331,11 @@ function status(field: string) {
           <n-button @click="addingCorporation = true">Kurum Ekle</n-button>
         </div>
       </n-form-item>
-      <n-form-item v-else-if="general || solidarity" :class="ai('corporations')" label="Örgütleyen Kurumlar" label-placement="top" class="wide" :feedback="'Ortak eylemlerde birden fazla. Boş bırakılırsa kurumsuz. Listede yoksa yazıp Enter’a basın.'">
+      <!-- Right under the corporations, where the researchers look for it (#41). -->
+      <n-form-item v-if="workplace && hasTradeUnion" label="Sendikanın Yetki Durumu" label-placement="top" :show-feedback="false">
+        <n-select v-model:value="value.tradeUnionAuthorityId" :options="toOptions(options.tradeUnionAuthorities)" clearable placeholder="Seçiniz" />
+      </n-form-item>
+      <n-form-item v-if="general || solidarity" :class="ai('corporations')" label="Örgütleyen Kurumlar" label-placement="top" class="wide" :feedback="'Ortak eylemlerde birden fazla. Boş bırakılırsa kurumsuz. Listede yoksa yazıp Enter’a basın.'">
         <div class="with-add">
           <n-select v-model:value="value.corporations" :options="toOptions(options.corporations)" multiple filterable :filter="turkishFilter" tag clearable placeholder="Seçiniz veya yeni kurum yazın" />
           <n-button @click="addingCorporation = true">Kurum Ekle</n-button>
@@ -373,10 +377,6 @@ function status(field: string) {
 
         <n-form-item label="İş Yerindeki İşçi Sayısı" label-placement="top" :show-feedback="false">
           <n-select v-model:value="value.employeeCountRangeId" :options="toOptions(options.employeeCountRanges)" clearable placeholder="Seçiniz" />
-        </n-form-item>
-
-        <n-form-item v-if="hasTradeUnion" label="Sendikanın Yetki Durumu" label-placement="top" :show-feedback="false">
-          <n-select v-model:value="value.tradeUnionAuthorityId" :options="toOptions(options.tradeUnionAuthorities)" clearable placeholder="Seçiniz" />
         </n-form-item>
 
         <n-form-item label="Tepki Gösterilen Sendika" label-placement="top" :show-feedback="false">
