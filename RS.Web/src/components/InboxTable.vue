@@ -106,7 +106,11 @@ function open(item: InboxItem) {
 .inbox-table tbody tr:hover,
 .inbox-table tbody tr:focus {
   background: #f7f8f9;
-  outline: none;
+}
+/* A row reached with Tab shows a clear outline (WCAG 2.4.7); a mouse click does not. */
+.inbox-table tbody tr:focus-visible {
+  outline: 2px solid var(--rs-accent);
+  outline-offset: -2px;
 }
 .title {
   font-weight: 500;
